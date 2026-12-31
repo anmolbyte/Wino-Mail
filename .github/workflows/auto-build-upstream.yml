@@ -200,6 +200,12 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "SIGNTOOL=$signtool"
           Write-Host "Using signtool: $signtool"
 
+          $workspaceDrive = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd('\')
+          $nugetPackages = "$workspaceDrive\nuget-packages"
+          New-Item -ItemType Directory -Path $nugetPackages -Force | Out-Null
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "NUGET_PACKAGES=$nugetPackages"
+          Write-Host "Using NUGET_PACKAGES: $nugetPackages"
+
       - name: Restore Release x64 dependencies
         shell: pwsh
         run: |
