@@ -51,11 +51,48 @@ index fce8cf224..c11bc4cdb 100644
      <ProjectReference Include="$(WinoAiDirectory)src\Wino.AI.Abstractions\Wino.AI.Abstractions.csproj" />
    </ItemGroup>
  </Project>
+diff --git a/build/Wino.Windows.targets b/build/Wino.Windows.targets
+index 8b6e17f4a..c1dfae230 100644
+--- a/build/Wino.Windows.targets
++++ b/build/Wino.Windows.targets
+@@ -137,4 +137,23 @@
+       </PackagingOutputs>
+     </ItemGroup>
+   </Target>
++
++  <Target Name="WinoStripOnnxRuntimeFromPackagingOutputs"
++          AfterTargets="WinoPreferNativeAotPublishPayload"
++          BeforeTargets="_ComputeAppxPackagePayload"
++          Condition="'$(MSBuildProjectName)' == 'Wino.Mail.WinUI'">
++    <ItemGroup>
++      <PackagingOutputs Remove="@(PackagingOutputs)"
++                        Condition="'%(PackagingOutputs.Filename)%(PackagingOutputs.Extension)' == 'onnxruntime.dll'" />
++    </ItemGroup>
++  </Target>
++
++  <Target Name="WinoStripOnnxRuntimeFromAppxPayload"
++          AfterTargets="_ComputeAppxPackagePayload"
++          Condition="'$(MSBuildProjectName)' == 'Wino.Mail.WinUI'">
++    <ItemGroup>
++      <AppxPackagePayload Remove="@(AppxPackagePayload)"
++                          Condition="'%(AppxPackagePayload.Filename)%(AppxPackagePayload.Extension)' == 'onnxruntime.dll'" />
++    </ItemGroup>
++  </Target>
+ </Project>
 diff --git a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
-index 3df85773f..a74ccbcb5 100644
+index 3df85773f..9e53fef86 100644
 --- a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
 +++ b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
-@@ -52,14 +52,14 @@ public static class CoreUWPContainerSetup
+@@ -11,8 +11,6 @@ using Wino.Mail.WinUI.Services.WidgetsAndTiles;
+ using Wino.Services;
+ using Wino.Services.Security;
+ using Wino.Platform.Windows;
+-using Wino.PushRelay.Socket;
+-using Wino.PushRelay.Socket.KeyStores;
+ using Wino.Authentication;
+ using Wino.Authentication.OAuth;
+ using Wino.Core.Domain.Models.Platform;
+@@ -52,18 +50,14 @@ public static class CoreUWPContainerSetup
              Printing: Windows.Graphics.Printing.PrintManager.IsSupported(), PdfExport: true,
              Smime: true, AdditionalWindows: true, Notifications: true, NotificationActions: true,
              StartupIntegration: true, Tray: true, GlobalHotkeys: true, GeneralActivation: true,
@@ -69,22 +106,26 @@ index 3df85773f..a74ccbcb5 100644
 -            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: true, LocalAiMailInsights: true, CommandPalette: true,
 -            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: true,
 -            MailingLists: true, McpServer: true, DeviceTextModel: true));
+-        // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
+-        // starts the socket after the relay registration in background startup.
+-        services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();
+-        services.AddWinoRelaySocketClient();
 +            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: false, LocalAiMailInsights: false, CommandPalette: true,
 +            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: false,
 +            MailingLists: true, McpServer: false, DeviceTextModel: false));
-         // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
-         // starts the socket after the relay registration in background startup.
-         services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();
+         services.AddSingleton(provider => new WindowsMigratingGoogleTokenStore(
+             provider.GetRequiredService<ISecureItemStore>(),
+             provider.GetRequiredService<ProtectedFileSecureItemStore>().ItemPath,
 diff --git a/src/Wino.Mail.WinUI/Package.appxmanifest b/src/Wino.Mail.WinUI/Package.appxmanifest
-index 1f30c6688..922999320 100644
+index 1f30c6688..e58483686 100644
 --- a/src/Wino.Mail.WinUI/Package.appxmanifest
 +++ b/src/Wino.Mail.WinUI/Package.appxmanifest
-@@ -391,7 +391,6 @@
+@@ -391,7 +391,5 @@
  
    <Capabilities>
      <rescap:Capability Name="runFullTrust" />
 -    <systemai:Capability Name="systemAIModels" />
-     <DeviceCapability Name="microphone" />
+-    <DeviceCapability Name="microphone" />
    </Capabilities>
  </Package>
 diff --git a/src/Wino.Mail.WinUI/ShellWindow.xaml b/src/Wino.Mail.WinUI/ShellWindow.xaml
@@ -658,6 +699,31 @@ index 441f7c282..e8f9839c3 100644
          if (IsIntelligenceSubPage(destination.PageType) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
          {
              NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
+diff --git a/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj b/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
+index 47e501fc4..1b9373d51 100644
+--- a/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
++++ b/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
+@@ -213,10 +213,8 @@
+     <Content Include="AppThemes\Moss.xaml" />
+     <Content Include="AppThemes\Rose.xaml" />
+     <Content Include="AppThemes\Indigo.xaml" />
+-    <Content Include="Assets\WhatsNew\*.json" />
+-    <!-- The macOS and Linux pictures ship only with those apps. -->
+-    <Content Remove="Assets\WhatsNew\macos\**;Assets\WhatsNew\linux\**" />
+-    <Content Include="Assets\Intelligence\*.mp4" />
++    <Content Remove="Assets\WhatsNew\**" />
++    <Content Remove="Assets\Intelligence\**" />
+     <Content Include="Assets\AppEntries\Mail.svg" />
+     <Content Include="Assets\AppEntries\ToDo.svg" />
+     <Content Include="Assets\AppEntries\Calendar.svg" />
+@@ -324,7 +322,6 @@
+ 	<ProjectReference Include="..\..\controls\Wino.Mail.Controls.Core\Wino.Mail.Controls.Core.csproj" />
+ 	<ProjectReference Include="..\Wino.Services\Wino.Services.csproj" />
+ 	<ProjectReference Include="..\Wino.Mail.Search\Wino.Mail.Search.csproj" />
+-	<ProjectReference Include="..\Wino.PushRelay.Socket\Wino.PushRelay.Socket.csproj" />
+   </ItemGroup>
+   <ItemGroup>
+     <!-- Build the notification and widget hosts before the app's packaging target publishes them. -->
 diff --git a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs b/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
 index faa0bab0e..da7a2c5c9 100644
 --- a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
@@ -778,13 +844,10 @@ index fa8109054..60c6f8b2d 100644
 +    }
  }
 diff --git a/src/Wino.Services/SettingsCatalogService.cs b/src/Wino.Services/SettingsCatalogService.cs
-index 09480537e..fa819bb48 100644
+index 09480537e..5807c3c0d 100644
 --- a/src/Wino.Services/SettingsCatalogService.cs
 +++ b/src/Wino.Services/SettingsCatalogService.cs
-@@ -13,10 +13,19 @@ public sealed class SettingsCatalogService(IPlatformCapabilities capabilities, I
- {
-     public IPlatformCapabilities Capabilities { get; } = capabilities;
- 
+@@ -16,7 +16,16 @@ public sealed class SettingsCatalogService(IPlatformCapabilities capabilities, I
      public bool CanAccessIntelligence => entitlement.CurrentEntitlement.CanAccessSurfaces;
  
      public bool IsVisible(WinoPage page)
@@ -803,7 +866,7 @@ index 09480537e..fa819bb48 100644
  
      public List<SettingsCatalogEntry> GetEntries()
 diff --git a/src/Wino.Services/Wino.Services.csproj b/src/Wino.Services/Wino.Services.csproj
-index eb0c5c9e5..5fd854261 100644
+index eb0c5c9e5..0909d4ade 100644
 --- a/src/Wino.Services/Wino.Services.csproj
 +++ b/src/Wino.Services/Wino.Services.csproj
 @@ -12,6 +12,14 @@
