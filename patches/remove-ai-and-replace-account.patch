@@ -806,11 +806,17 @@ diff --git a/src/Wino.Services/Wino.Services.csproj b/src/Wino.Services/Wino.Ser
 index eb0c5c9e5..5fd854261 100644
 --- a/src/Wino.Services/Wino.Services.csproj
 +++ b/src/Wino.Services/Wino.Services.csproj
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,14 @@
  	  <Compile Remove="Misc\**" />
  	  <EmbeddedResource Remove="Misc\**" />
  	  <None Remove="Misc\**" />
-+	  <Compile Remove="LocalAi\**" />
++	  <Compile Remove="LocalAi\LocalAiAvailability.cs" />
++	  <Compile Remove="LocalAi\LocalAiService.cs" />
++	  <Compile Remove="LocalAi\LocalMailAnalysisService.cs" />
++	  <Compile Remove="LocalAi\ProLocalAiEntitlement.cs" />
++	  <Compile Remove="LocalAi\SerilogAiLogger.cs" />
++	  <Compile Remove="LocalAi\WinoAiRuntimeState.cs" />
++	  <Compile Remove="LocalAi\WinoAiServices.cs" />
 +	  <Compile Remove="ContentTypeDetectionService.cs" />
  	</ItemGroup>
  	<ItemGroup>
