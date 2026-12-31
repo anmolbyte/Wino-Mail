@@ -1,0 +1,32 @@
+diff --git a/src/Wino.Mail.ViewModels/Common/AccountManagementPageViewModelBase.cs b/src/Wino.Mail.ViewModels/Common/AccountManagementPageViewModelBase.cs
+index cdbf66d8e..8fca7842d 100644
+--- a/src/Wino.Mail.ViewModels/Common/AccountManagementPageViewModelBase.cs
++++ b/src/Wino.Mail.ViewModels/Common/AccountManagementPageViewModelBase.cs
+@@ -28,11 +28,11 @@ public abstract partial class AccountManagementPageViewModelBase : CoreBaseViewM
+     public bool IsUpgradePanelVisible => !HasUnlimitedAccountProduct && PlatformCapabilities.Purchases;
+ 
+     /// <summary>The free-tier usage count and meter, shown only while the free account limit applies.</summary>
+-    public bool IsAccountUsageVisible => !HasUnlimitedAccountProduct;
++    public bool IsAccountUsageVisible => false;
+ 
+     public string UpgradePanelDescription => Translator.WinoUpgradeDescription;
+     public int UsedAccountCount => Accounts?.Sum(account => account.HoldingAccountCount) ?? 0;
+-    public bool IsAccountCreationAlmostOnLimit => UsedAccountCount == FREE_ACCOUNT_COUNT - 1;
++    public bool IsAccountCreationAlmostOnLimit => false;
+     public bool HasAccountsDefined => Accounts != null && Accounts.Any();
+     public bool CanReorderAccounts => Accounts?.Sum(a => a.HoldingAccountCount) > 1;
+ 
+@@ -74,13 +74,7 @@ public abstract partial class AccountManagementPageViewModelBase : CoreBaseViewM
+ 
+     public int FREE_ACCOUNT_COUNT { get; } = Constants.FreeAccountLimit;
+ 
+-    // Debug builds hold lab accounts next to real ones, so they never block account creation.
+-    // The usage meter and purchase UI keep working so they can still be tested.
+-#if DEBUG
+     private const bool IsFreeAccountLimitEnforced = false;
+-#else
+-    private const bool IsFreeAccountLimitEnforced = true;
+-#endif
+ 
+     protected IDialogServiceBase DialogService { get; }
+     protected INavigationService NavigationService { get; }

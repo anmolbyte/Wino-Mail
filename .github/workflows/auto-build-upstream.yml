@@ -1,0 +1,374 @@
+name: Auto-build upstream Wino Mail (Unlimited Accounts)
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream release tag to build (leave empty for latest stable)'
+        required: false
+        type: string
+      force:
+        description: 'Rebuild even if a release with this tag already exists'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-build-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.upstream.outputs.tag }}
+      release_url: ${{ steps.upstream.outputs.release_url }}
+      should_build: ${{ steps.upstream.outputs.should_build }}
+    steps:
+      - name: Check upstream stable release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$REQUESTED_TAG" ]; then
+            if [[ ! "$REQUESTED_TAG" =~ ^[vV]?[0-9]+(\.[0-9]+)+$ ]]; then
+              echo "::error::Invalid requested tag format: $REQUESTED_TAG"
+              exit 1
+            fi
+            RELEASE_JSON="$(gh api "repos/bkaankose/Wino-Mail/releases/tags/${REQUESTED_TAG}")"
+          else
+            RELEASE_JSON="$(gh api "repos/bkaankose/Wino-Mail/releases/latest")"
+          fi
+
+          TAG="$(printf '%s' "$RELEASE_JSON" | jq -r '.tag_name // empty')"
+          RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url // empty')"
+          IS_DRAFT="$(printf '%s' "$RELEASE_JSON" | jq -r '.draft')"
+          IS_PRERELEASE="$(printf '%s' "$RELEASE_JSON" | jq -r '.prerelease')"
+
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not determine upstream release tag."
+            exit 1
+          fi
+
+          if [[ ! "$TAG" =~ ^[vV]?[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::Unexpected upstream tag format: $TAG"
+            exit 1
+          fi
+
+          if [ -z "$REQUESTED_TAG" ] && { [ "$IS_DRAFT" = "true" ] || [ "$IS_PRERELEASE" = "true" ]; }; then
+            echo "Skipping draft or prerelease tag $TAG."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/releases/tags/${TAG}")"
+
+          if [ "$HTTP_STATUS" = "200" ]; then
+            if [ "$FORCE" = "true" ]; then
+              echo "Release $TAG already exists in $REPO, but force=true — rebuilding."
+              SHOULD_BUILD="true"
+            else
+              echo "Release $TAG already exists in $REPO — skipping."
+              SHOULD_BUILD="false"
+            fi
+          elif [ "$HTTP_STATUS" = "404" ]; then
+            echo "New upstream release $TAG found — starting build."
+            SHOULD_BUILD="true"
+          else
+            echo "::error::Unexpected HTTP status $HTTP_STATUS checking $REPO release $TAG."
+            exit 1
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "release_url=$RELEASE_URL"
+            echo "should_build=$SHOULD_BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      UPSTREAM_TAG: ${{ needs.check.outputs.tag }}
+      UPSTREAM_URL: ${{ needs.check.outputs.release_url }}
+      PUBLISHER_SUBJECT: 'CN=WinoMailUnlimitedLocal'
+      PUBLISHER_DISPLAY_NAME: 'Wino Mail (Modified GPLv3 Build)'
+    steps:
+      - name: Checkout fork (workflow and patch)
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: Checkout upstream release tag
+        uses: actions/checkout@v4
+        with:
+          repository: bkaankose/Wino-Mail
+          ref: ${{ needs.check.outputs.tag }}
+          path: upstream
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: upstream/global.json
+
+      - name: Apply account limit patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'self/patches/remove-account-limit.patch'
+          git -C upstream apply --check --ignore-whitespace $patch
+          if ($LASTEXITCODE -ne 0) {
+            throw "Patch failed to apply cleanly to upstream tag $env:UPSTREAM_TAG. Update patches/remove-account-limit.patch."
+          }
+          git -C upstream apply --ignore-whitespace $patch
+          if ($LASTEXITCODE -ne 0) {
+            throw "git apply failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Apply Sideload identity and modified display names
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sideloadProfilePath = Join-Path $env:GITHUB_WORKSPACE 'upstream/scripts/release/windows/profiles/Sideload.json'
+          $targetProfilePath = Join-Path $env:GITHUB_WORKSPACE 'upstream/src/Wino.Mail.WinUI/release-profile.json'
+          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'upstream/src/Wino.Mail.WinUI/Package.appxmanifest'
+          $profileScript = Join-Path $env:GITHUB_WORKSPACE 'upstream/scripts/release/windows/WinoPackageProfile.ps1'
+          $tempManifest = Join-Path $env:RUNNER_TEMP 'Package.appxmanifest.patched'
+
+          $profile = Get-Content -LiteralPath $sideloadProfilePath -Raw | ConvertFrom-Json
+          $profile.Publisher = $env:PUBLISHER_SUBJECT
+          $profile.DisplayNames.Mail = 'Wino Mail (Unlimited)'
+          $profile.DisplayNames.Calendar = 'Wino Calendar (Unlimited)'
+          $profile.DisplayNames.People = 'Wino People (Unlimited)'
+          $profile.DisplayNames.Tasks = 'Wino To Do (Unlimited)'
+          $profile | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $targetProfilePath -Encoding utf8NoBOM
+
+          pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $profileScript -ManifestPath $manifestPath -ProfilePath $targetProfilePath -OutputPath $tempManifest
+          if ($LASTEXITCODE -ne 0) {
+            throw "WinoPackageProfile.ps1 failed with exit code $LASTEXITCODE."
+          }
+
+          $manifest = New-Object xml
+          $manifest.PreserveWhitespace = $true
+          $manifest.LoadXml([IO.File]::ReadAllText($tempManifest, [Text.Encoding]::UTF8))
+          $manifest.Package.Properties.PublisherDisplayName = $env:PUBLISHER_DISPLAY_NAME
+          $manifest.Save($manifestPath)
+
+          $identity = $manifest.Package.Identity
+          if ([string]$identity.Name -cne 'WinoMail.Sideload' -or [string]$identity.Publisher -cne $env:PUBLISHER_SUBJECT) {
+            throw "Unexpected patched manifest identity: $($identity.Name) / $($identity.Publisher)"
+          }
+          Write-Host "Patched manifest: $($identity.Name) v$($identity.Version) ($($identity.Publisher))"
+
+      - name: Configure Native AOT and Windows SDK tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          if (Test-Path -LiteralPath (Join-Path $vsInstaller 'vswhere.exe')) {
+            Add-Content -LiteralPath $env:GITHUB_PATH -Value $vsInstaller
+          }
+
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $sdk = Get-ChildItem -LiteralPath $sdkRoot -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'x64\signtool.exe') } |
+            Select-Object -First 1
+
+          if ($null -eq $sdk) {
+            throw 'Windows SDK signtool.exe was not found on the runner.'
+          }
+          $signtool = Join-Path $sdk.FullName 'x64\signtool.exe'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "SIGNTOOL=$signtool"
+          Write-Host "Using signtool: $signtool"
+
+      - name: Restore Release x64 dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = Join-Path $env:GITHUB_WORKSPACE 'upstream/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj'
+          $nugetConfig = Join-Path $env:GITHUB_WORKSPACE 'upstream/nuget.config'
+          dotnet msbuild $project -nologo -m -nr:false -t:Restore `
+            -p:Configuration=Release `
+            -p:Platform=x64 `
+            -p:RuntimeIdentifier=win-x64 `
+            -p:RuntimeIdentifiers=win-x64 `
+            "-p:RestoreConfigFile=$nugetConfig"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Restore failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Build Release x64 MSIX (Native AOT)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = Join-Path $env:GITHUB_WORKSPACE 'upstream/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj'
+          $appxDir = (Join-Path $env:GITHUB_WORKSPACE 'output\msix').TrimEnd('\') + '\'
+          New-Item -ItemType Directory -Path $appxDir -Force | Out-Null
+          dotnet msbuild $project -nologo -m -nr:false -t:Build `
+            -p:Configuration=Release `
+            -p:Platform=x64 `
+            -p:RuntimeIdentifier=win-x64 `
+            -p:RuntimeIdentifiers=win-x64 `
+            -p:GenerateAppxPackageOnBuild=true `
+            -p:AppxBundle=Never `
+            -p:UapAppxPackageBuildMode=SideloadOnly `
+            "-p:AppxPackageDir=$appxDir" `
+            -p:AppxPackageSigningEnabled=false `
+            -p:GenerateTemporaryStoreCertificate=false `
+            -p:GenerateAppInstallerFile=false `
+            -p:AppxAutoIncrementPackageRevision=false `
+            -p:AppxSymbolPackageEnabled=false `
+            -p:GenerateTestArtifacts=false
+          if ($LASTEXITCODE -ne 0) {
+            throw "Build failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Generate ephemeral self-signed certificate and sign MSIX
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appxDir = Join-Path $env:GITHUB_WORKSPACE 'output/msix'
+          $msixFiles = @(Get-ChildItem -LiteralPath $appxDir -Filter '*.msix' -File -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/]Dependencies[\\/]' })
+
+          if ($msixFiles.Count -ne 1) {
+            $found = ($msixFiles | ForEach-Object { $_.FullName }) -join ', '
+            throw "Expected exactly 1 built .msix file, found $($msixFiles.Count): $found"
+          }
+
+          $assetsDir = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
+          $baseName = "WinoMail-Unlimited-$env:UPSTREAM_TAG-x64"
+          $msixDest = Join-Path $assetsDir "$baseName.msix"
+          $cerDest = Join-Path $assetsDir "$baseName.cer"
+          Copy-Item -LiteralPath $msixFiles[0].FullName -Destination $msixDest -Force
+
+          $cert = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject $env:PUBLISHER_SUBJECT `
+            -KeyUsage DigitalSignature `
+            -KeyExportPolicy NonExportable `
+            -FriendlyName "Wino Mail Unlimited ($env:UPSTREAM_TAG)" `
+            -CertStoreLocation 'Cert:\CurrentUser\My' `
+            -NotAfter (Get-Date).AddYears(2) `
+            -HashAlgorithm SHA256
+
+          try {
+            Export-Certificate -Cert $cert -FilePath $cerDest -Type CERT | Out-Null
+            & $env:SIGNTOOL sign /fd SHA256 /sha1 $cert.Thumbprint /s My /tr 'http://timestamp.digicert.com' /td SHA256 $msixDest
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "Timestamping failed (exit $LASTEXITCODE); retrying sign without timestamp server."
+              & $env:SIGNTOOL sign /fd SHA256 /sha1 $cert.Thumbprint /s My $msixDest
+              if ($LASTEXITCODE -ne 0) {
+                throw "signtool failed with exit code $LASTEXITCODE."
+              }
+            }
+
+            $sig = Get-AuthenticodeSignature -LiteralPath $msixDest
+            if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+              throw "MSIX signature verification mismatch (status: $($sig.Status))."
+            }
+
+            $msixHash = (Get-FileHash -LiteralPath $msixDest -Algorithm SHA256).Hash
+            $cerHash = (Get-FileHash -LiteralPath $cerDest -Algorithm SHA256).Hash
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "MSIX_PATH=$msixDest"
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "CER_PATH=$cerDest"
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "MSIX_SHA256=$msixHash"
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "CER_SHA256=$cerHash"
+            Add-Content -LiteralPath $env:GITHUB_ENV -Value "CERT_THUMBPRINT=$($cert.Thumbprint)"
+          }
+          finally {
+            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          $patchUrl = "https://github.com/$env:REPO/blob/$env:REF_NAME/patches/remove-account-limit.patch"
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+
+          $notesTemplate = @'
+          > **Unofficial modified build (GPLv3)** — built automatically on __BUILD_DATE__ from upstream [Wino Mail __UPSTREAM_TAG__](__UPSTREAM_URL__).
+
+          ### Changes from upstream
+          - Removed the 3-account creation limit (`IsFreeAccountLimitEnforced = false`).
+          - Hid the free-tier usage meter and warning state on the Manage Accounts page.
+          - Changed package identity to `WinoMail.Sideload` with display name **Wino Mail (Unlimited)** and publisher `__PUBLISHER_SUBJECT__` so it does not collide with the Microsoft Store package.
+          - Left billing, Wino Account, Plus, and Pro entitlement checks unchanged.
+          - Full diff: [patches/remove-account-limit.patch](__PATCH_URL__)
+
+          ### Installing
+          This release is signed with a fresh ephemeral self-signed certificate generated during this workflow run (thumbprint `__CERT_THUMBPRINT__`).
+
+          1. Download both the `.msix` and `.cer` files below.
+          2. Open the `.cer` file → **Install Certificate…** → **Local Machine** → **Place all certificates in the following store** → **Trusted People** (or **Trusted Root Certification Authorities**).
+          3. Double-click the `.msix` file to install **Wino Mail (Unlimited)**.
+
+          ### Checksums (SHA-256)
+          - `__MSIX_NAME__`: `__MSIX_SHA256__`
+          - `__CER_NAME__`: `__CER_SHA256__`
+
+          Licensed under [GNU GPLv3](https://github.com/bkaankose/Wino-Mail/blob/__UPSTREAM_TAG__/LICENSE.md).
+          '@
+
+          $notes = $notesTemplate.
+            Replace('__BUILD_DATE__', $buildDate).
+            Replace('__UPSTREAM_TAG__', $env:UPSTREAM_TAG).
+            Replace('__UPSTREAM_URL__', $env:UPSTREAM_URL).
+            Replace('__PUBLISHER_SUBJECT__', $env:PUBLISHER_SUBJECT).
+            Replace('__PATCH_URL__', $patchUrl).
+            Replace('__CERT_THUMBPRINT__', $env:CERT_THUMBPRINT).
+            Replace('__MSIX_NAME__', (Split-Path -Leaf $env:MSIX_PATH)).
+            Replace('__MSIX_SHA256__', $env:MSIX_SHA256).
+            Replace('__CER_NAME__', (Split-Path -Leaf $env:CER_PATH)).
+            Replace('__CER_SHA256__', $env:CER_SHA256)
+          $notes | Set-Content -LiteralPath $notesPath -Encoding utf8NoBOM
+
+          $httpStatus = & curl.exe -sS -o NUL -w '%{http_code}' `
+            -H "Authorization: Bearer $env:GH_TOKEN" `
+            -H "Accept: application/vnd.github+json" `
+            "https://api.github.com/repos/$env:REPO/releases/tags/$env:UPSTREAM_TAG"
+
+          if ($httpStatus -eq '200') {
+            & gh release upload $env:UPSTREAM_TAG $env:MSIX_PATH $env:CER_PATH --repo $env:REPO --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
+            & gh release edit $env:UPSTREAM_TAG --repo $env:REPO --notes-file $notesPath --title "Wino Mail (Unlimited) $env:UPSTREAM_TAG"
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE." }
+          }
+          elseif ($httpStatus -eq '404') {
+            & gh release create $env:UPSTREAM_TAG $env:MSIX_PATH $env:CER_PATH `
+              --repo $env:REPO `
+              --target $env:COMMIT_SHA `
+              --title "Wino Mail (Unlimited) $env:UPSTREAM_TAG" `
+              --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE." }
+          }
+          else {
+            throw "Unexpected HTTP status $httpStatus checking existing release $env:UPSTREAM_TAG."
+          }
