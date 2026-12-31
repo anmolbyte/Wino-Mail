@@ -1,0 +1,872 @@
+diff --git a/build/Wino.AI.Windows.props b/build/Wino.AI.Windows.props
+index f23d14c9c..8c119d541 100644
+--- a/build/Wino.AI.Windows.props
++++ b/build/Wino.AI.Windows.props
+@@ -1,31 +1,2 @@
+ <Project>
+-  <!--
+-    Wino's local models (Wino.AI) on Windows: the native ONNX Runtime and the Visual C++ runtime it links. Imported at
+-    the end of the projects that ship or run them (the WinUI head, Wino.Hosting and the controls playground), after
+-    their Platform and RuntimeIdentifier are set.
+-
+-    onnxruntime.dll dynamically links the Visual C++ runtime (msvcp140, vcruntime140) and the MSIX declares no VCLibs
+-    dependency, so the runtime it needs ships next to the application. Wino.AI's probe refuses to load ONNX when the
+-    copy the loader would pick is missing or older than 14.40, which would otherwise crash the process natively. See
+-    NativeRuntime/README.md for the source version. x86 has no ONNX Runtime: Wino.AI reports it as unsupported.
+-  -->
+-  <PropertyGroup Condition="'$(WinoTargetPlatform)' == 'Windows'">
+-    <WinoNativeRuntimeFolder Condition="'$(RuntimeIdentifier)' == 'win-x64' Or '$(WinoTargetRuntimeIdentifier)' == 'win-x64'">win-x64</WinoNativeRuntimeFolder>
+-    <WinoNativeRuntimeFolder Condition="'$(RuntimeIdentifier)' == 'win-arm64' Or '$(WinoTargetRuntimeIdentifier)' == 'win-arm64'">win-arm64</WinoNativeRuntimeFolder>
+-    <!-- Project references drop the RuntimeIdentifier on portable libraries; Platform still selects the architecture. -->
+-    <WinoNativeRuntimeFolder Condition="'$(WinoNativeRuntimeFolder)' == '' And '$(RuntimeIdentifier)' == '' And '$(Platform)' == 'x64'">win-x64</WinoNativeRuntimeFolder>
+-    <WinoNativeRuntimeFolder Condition="'$(WinoNativeRuntimeFolder)' == '' And '$(RuntimeIdentifier)' == '' And '$(Platform)' == 'ARM64'">win-arm64</WinoNativeRuntimeFolder>
+-    <WinoNativeRuntimeFolder Condition="'$(WinoNativeRuntimeFolder)' == '' And '$(RuntimeIdentifier)' == '' And '$(Platform)' == 'AnyCPU' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'">win-x64</WinoNativeRuntimeFolder>
+-    <WinoNativeRuntimeFolder Condition="'$(WinoNativeRuntimeFolder)' == '' And '$(RuntimeIdentifier)' == '' And '$(Platform)' == 'AnyCPU' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">win-arm64</WinoNativeRuntimeFolder>
+-  </PropertyGroup>
+-
+-  <ItemGroup Condition="'$(WinoNativeRuntimeFolder)' != ''">
+-    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+-    <Content Include="$(MSBuildThisFileDirectory)NativeRuntime\$(WinoNativeRuntimeFolder)\*.dll"
+-             Link="%(Filename)%(Extension)"
+-             CopyToOutputDirectory="PreserveNewest"
+-             CopyToPublishDirectory="PreserveNewest"
+-             TargetPath="%(Filename)%(Extension)"
+-             Visible="false" />
+-  </ItemGroup>
+ </Project>
+diff --git a/build/Wino.AI.props b/build/Wino.AI.props
+index fce8cf224..c11bc4cdb 100644
+--- a/build/Wino.AI.props
++++ b/build/Wino.AI.props
+@@ -1,11 +1,9 @@
+ <Project>
+-  <!-- Wino.AI, the local model host with its contracts: what Wino.Services references. -->
+   <Import Project="Wino.AI.Root.props" Condition="'$(WinoAiRootImported)' != 'true'" />
+   <ItemGroup Condition="'$(WinoAiSource)' == 'Package'">
+-    <PackageReference Include="Wino.AI" />
++    <PackageReference Include="Wino.AI.Abstractions" />
+   </ItemGroup>
+   <ItemGroup Condition="'$(WinoAiDirectory)' != ''">
+-    <ProjectReference Include="$(WinoAiDirectory)src\Wino.AI\Wino.AI.csproj" />
+     <ProjectReference Include="$(WinoAiDirectory)src\Wino.AI.Abstractions\Wino.AI.Abstractions.csproj" />
+   </ItemGroup>
+ </Project>
+diff --git a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
+index 3df85773f..a74ccbcb5 100644
+--- a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
++++ b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
+@@ -52,14 +52,14 @@ public static class CoreUWPContainerSetup
+             Printing: Windows.Graphics.Printing.PrintManager.IsSupported(), PdfExport: true,
+             Smime: true, AdditionalWindows: true, Notifications: true, NotificationActions: true,
+             StartupIntegration: true, Tray: true, GlobalHotkeys: true, GeneralActivation: true,
+-            MicrosoftStore: true, RemoteNotifications: false, KeyboardShortcuts: true, FileBackup: true, Purchases: true,
++            MicrosoftStore: true, RemoteNotifications: false, KeyboardShortcuts: true, FileBackup: true, Purchases: false,
+             AppModeTaskbarIdentity: true, PointerHover: true, MailListDensity: true, PresentationDetection: true,
+             ConfigurableSyncIntervals: true, BadgeLaunchNavigation: true, AddressFirstAccountSetup: true, WidgetsAndLiveTiles: true,
+-            AttachmentSecurityCheck: true, VoiceControl: true, AppLock: true, FlaggedMailTaskView: true, MailTriage: true,
++            AttachmentSecurityCheck: true, VoiceControl: false, AppLock: true, FlaggedMailTaskView: true, MailTriage: true,
+             MailFollowUp: true, SharedMailboxSettings: true, VirtualFolders: true,
+-            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: true, LocalAiMailInsights: true, CommandPalette: true,
+-            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: true,
+-            MailingLists: true, McpServer: true, DeviceTextModel: true));
++            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: false, LocalAiMailInsights: false, CommandPalette: true,
++            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: false,
++            MailingLists: true, McpServer: false, DeviceTextModel: false));
+         // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
+         // starts the socket after the relay registration in background startup.
+         services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();
+diff --git a/src/Wino.Mail.WinUI/Package.appxmanifest b/src/Wino.Mail.WinUI/Package.appxmanifest
+index 1f30c6688..922999320 100644
+--- a/src/Wino.Mail.WinUI/Package.appxmanifest
++++ b/src/Wino.Mail.WinUI/Package.appxmanifest
+@@ -391,7 +391,6 @@
+ 
+   <Capabilities>
+     <rescap:Capability Name="runFullTrust" />
+-    <systemai:Capability Name="systemAIModels" />
+     <DeviceCapability Name="microphone" />
+   </Capabilities>
+ </Package>
+diff --git a/src/Wino.Mail.WinUI/ShellWindow.xaml b/src/Wino.Mail.WinUI/ShellWindow.xaml
+index 240527e94..ecb684f57 100644
+--- a/src/Wino.Mail.WinUI/ShellWindow.xaml
++++ b/src/Wino.Mail.WinUI/ShellWindow.xaml
+@@ -253,194 +253,19 @@
+                             </Button>
+                             <Button
+                                 x:Name="WinoAccountButton"
++                                Width="38"
++                                Height="38"
++                                Padding="0"
+                                 AutomationProperties.AutomationId="WinoAccountButton"
+-                                AutomationProperties.Name="{x:Bind domain:Translator.WinoAccount_Titlebar_SignedOutTitle}"
++                                AutomationProperties.Name="{x:Bind domain:Translator.SettingsBackupRestore_Title, Mode=OneTime}"
+                                 Background="Transparent"
+                                 BorderBrush="Transparent"
+-                                ToolTipService.ToolTip="{x:Bind domain:Translator.WinoAccount_Titlebar_SignedOutTitle}"
+-                                Visibility="{x:Bind winuiHelpers:XamlHelpers.ReverseBoolToVisibilityConverter(PreferencesService.IsWinoAccountButtonHidden), Mode=OneTime}">
+-                                <Button.Flyout>
+-                                    <Flyout
+-                                        x:Name="WinoAccountFlyout"
+-                                        Opened="WinoAccountFlyoutOpened"
+-                                        Placement="Bottom">
+-                                        <Grid MinWidth="320" MaxWidth="360">
+-                                            <!--  Signed Out View  -->
+-                                            <StackPanel x:Name="WinoAccountSignedOutView" Spacing="16">
+-
+-                                                <!--  Hero header with gradient and icon  -->
+-                                                <Border
+-                                                    Margin="-16,-16,-16,0"
+-                                                    Padding="20"
+-                                                    Background="{ThemeResource WinoAccountHeroBackgroundBrush}"
+-                                                    CornerRadius="8,8,0,0">
+-                                                    <StackPanel Spacing="4">
+-                                                        <TextBlock
+-                                                            Margin="0,8,0,0"
+-                                                            Style="{StaticResource SubtitleTextBlockStyle}"
+-                                                            Text="{x:Bind domain:Translator.WinoAccount_Titlebar_SignedOutTitle}" />
+-                                                        <TextBlock
+-                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+-                                                            Style="{StaticResource CaptionTextBlockStyle}"
+-                                                            Text="{x:Bind domain:Translator.WinoAccount_Titlebar_SignedOutDescription}"
+-                                                            TextWrapping="WrapWholeWords" />
+-                                                    </StackPanel>
+-                                                </Border>
+-
+-                                                <!--  Benefit cards  -->
+-                                                <StackPanel Spacing="8">
+-                                                    <Border
+-                                                        Padding="12"
+-                                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+-                                                        CornerRadius="8">
+-                                                        <Grid ColumnSpacing="12">
+-                                                            <Grid.ColumnDefinitions>
+-                                                                <ColumnDefinition Width="Auto" />
+-                                                                <ColumnDefinition Width="*" />
+-                                                            </Grid.ColumnDefinitions>
+-                                                            <Border
+-                                                                Width="32"
+-                                                                Height="32"
+-                                                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+-                                                                CornerRadius="8"
+-                                                                Opacity="0.15" />
+-                                                            <coreControls:WinoFontIcon
+-                                                                HorizontalAlignment="Center"
+-                                                                VerticalAlignment="Center"
+-                                                                FontSize="14"
+-                                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+-                                                                Icon="Key" />
+-                                                            <StackPanel Grid.Column="1" Spacing="2">
+-                                                                <TextBlock
+-                                                                    FontWeight="SemiBold"
+-                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+-                                                                    Text="{x:Bind domain:Translator.WinoAccount_Titlebar_SyncBenefitTitle}" />
+-                                                                <TextBlock
+-                                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+-                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+-                                                                    Text="{x:Bind domain:Translator.WinoAccount_Titlebar_SyncBenefitDescription}"
+-                                                                    TextWrapping="WrapWholeWords" />
+-                                                            </StackPanel>
+-                                                        </Grid>
+-                                                    </Border>
+-                                                    <Border
+-                                                        Padding="12"
+-                                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+-                                                        CornerRadius="8">
+-                                                        <Grid ColumnSpacing="12">
+-                                                            <Grid.ColumnDefinitions>
+-                                                                <ColumnDefinition Width="Auto" />
+-                                                                <ColumnDefinition Width="*" />
+-                                                            </Grid.ColumnDefinitions>
+-                                                            <Border
+-                                                                Width="32"
+-                                                                Height="32"
+-                                                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+-                                                                CornerRadius="8"
+-                                                                Opacity="0.15" />
+-                                                            <coreControls:WinoFontIcon
+-                                                                HorizontalAlignment="Center"
+-                                                                VerticalAlignment="Center"
+-                                                                FontSize="14"
+-                                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+-                                                                Icon="Info" />
+-                                                            <StackPanel Grid.Column="1" Spacing="2">
+-                                                                <TextBlock
+-                                                                    FontWeight="SemiBold"
+-                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+-                                                                    Text="{x:Bind domain:Translator.WinoAccount_Titlebar_AddonsBenefitTitle}" />
+-                                                                <TextBlock
+-                                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+-                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+-                                                                    Text="{x:Bind domain:Translator.WinoAccount_Titlebar_AddonsBenefitDescription}"
+-                                                                    TextWrapping="WrapWholeWords" />
+-                                                            </StackPanel>
+-                                                        </Grid>
+-                                                    </Border>
+-                                                </StackPanel>
+-
+-                                                <!--  Action buttons  -->
+-                                                <Grid ColumnSpacing="8">
+-                                                    <Grid.ColumnDefinitions>
+-                                                        <ColumnDefinition Width="*" />
+-                                                        <ColumnDefinition Width="*" />
+-                                                    </Grid.ColumnDefinitions>
+-                                                    <Button
+-                                                        HorizontalAlignment="Stretch"
+-                                                        AutomationProperties.AutomationId="ShellWindowButton"
+-                                                        Click="LoginWinoAccountClicked"
+-                                                        Content="{x:Bind domain:Translator.WinoAccount_LoginButton_Title}"
+-                                                        Style="{ThemeResource AccentButtonStyle}" />
+-                                                    <Button
+-                                                        Grid.Column="1"
+-                                                        HorizontalAlignment="Stretch"
+-                                                        AutomationProperties.AutomationId="ShellWindowButton2"
+-                                                        Click="RegisterWinoAccountClicked"
+-                                                        Content="{x:Bind domain:Translator.WinoAccount_RegisterButton_Title}" />
+-                                                </Grid>
+-                                            </StackPanel>
+-
+-                                            <!--  Signed In View  -->
+-                                            <StackPanel
+-                                                x:Name="WinoAccountSignedInView"
+-                                                Spacing="16"
+-                                                Visibility="Collapsed">
+-
+-                                                <!--  Profile header  -->
+-                                                <Border
+-                                                    Margin="-16,-16,-16,0"
+-                                                    Padding="20"
+-                                                    Background="{ThemeResource WinoAccountHeroBackgroundBrush}"
+-                                                    CornerRadius="8,8,0,0">
+-                                                    <StackPanel Orientation="Horizontal" Spacing="14">
+-                                                        <PersonPicture
+-                                                            x:Name="WinoAccountFlyoutPicture"
+-                                                            Width="48"
+-                                                            Height="48"
+-                                                            Initials="W" />
+-                                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+-                                                            <TextBlock
+-                                                                x:Name="WinoAccountFlyoutNameText"
+-                                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+-                                                                TextWrapping="WrapWholeWords" />
+-                                                            <TextBlock
+-                                                                x:Name="WinoAccountFlyoutEmailText"
+-                                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+-                                                                TextWrapping="WrapWholeWords" />
+-                                                        </StackPanel>
+-                                                    </StackPanel>
+-                                                </Border>
+-
+-                                                <!--  Account actions  -->
+-                                                <StackPanel Spacing="8">
+-                                                    <Button
+-                                                        HorizontalAlignment="Stretch"
+-                                                        AutomationProperties.AutomationId="WinoAccountFlyoutManageAccountButton"
+-                                                        Click="ManageWinoAccountClicked"
+-                                                        Content="{x:Bind domain:Translator.WinoAccount_Titlebar_ManageAccount}" />
+-                                                    <Button
+-                                                        HorizontalAlignment="Stretch"
+-                                                        AutomationProperties.AutomationId="ShellWindowButton3"
+-                                                        Click="SignOutWinoAccountClicked"
+-                                                        Content="{x:Bind domain:Translator.WinoAccount_SignOutButton_Action}" />
+-                                                </StackPanel>
+-                                            </StackPanel>
+-                                        </Grid>
+-                                    </Flyout>
+-                                </Button.Flyout>
+-                                <Grid>
+-                                    <PersonPicture
+-                                        x:Name="WinoAccountButtonPicture"
+-                                        Width="30"
+-                                        Height="30"
+-                                        Initials="W"
+-                                        Visibility="Collapsed" />
+-                                    <Image
+-                                        x:Name="WinoAccountSignedOutIcon"
+-                                        Width="22"
+-                                        Height="22"
+-                                        Source="/Assets/AppEntries/Mail.svg" />
+-                                </Grid>
++                                Click="OpenBackupRestoreClicked"
++                                ToolTipService.ToolTip="{x:Bind domain:Translator.SettingsBackupRestore_Title, Mode=OneTime}"
++                                Visibility="Visible">
++                                <Viewbox Width="22" Height="22">
++                                    <coreControls:WinoFontIcon Icon="ArrowSyncCircle" />
++                                </Viewbox>
+                             </Button>
+                         </StackPanel>
+                     </TitleBar.RightHeader>
+diff --git a/src/Wino.Mail.WinUI/ShellWindow.xaml.cs b/src/Wino.Mail.WinUI/ShellWindow.xaml.cs
+index 59c90afe8..447ba2191 100644
+--- a/src/Wino.Mail.WinUI/ShellWindow.xaml.cs
++++ b/src/Wino.Mail.WinUI/ShellWindow.xaml.cs
+@@ -65,8 +65,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+     public IPreferencesService PreferencesService { get; } = WinoApplication.Current.Services.GetService<IPreferencesService>() ?? throw new Exception("PreferencesService not registered in DI container.");
+     private WindowsShellPreferences ShellPreferences { get; } = WinoApplication.Current.Services.GetService<WindowsShellPreferences>() ?? throw new Exception("WindowsShellPreferences not registered in DI container.");
+     public INavigationService NavigationService { get; } = WinoApplication.Current.Services.GetService<INavigationService>() ?? throw new Exception("NavigationService not registered in DI container.");
+-    private IMailDialogService MailDialogService { get; } = WinoApplication.Current.Services.GetRequiredService<IMailDialogService>();
+-    private IWinoAccountProfileService WinoAccountProfileService { get; } = WinoApplication.Current.Services.GetRequiredService<IWinoAccountProfileService>();
+     private IWinoAccountIntelligenceSnapshotService EntitlementService { get; } = WinoApplication.Current.Services.GetRequiredService<IWinoAccountIntelligenceSnapshotService>();
+     private ILocalIntelligenceService LocalIntelligenceService { get; } = WinoApplication.Current.Services.GetRequiredService<ILocalIntelligenceService>();
+     private IWhatsNewService WhatsNewService { get; } = WinoApplication.Current.Services.GetRequiredService<IWhatsNewService>();
+@@ -118,7 +116,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         _pointerPressedHandler = OnPointerPressed;
+         RegisterRecipients();
+         State.PropertyChanged += ShellWindowStateChanged;
+-        PreferencesService.PreferenceChanged += PreferencesServiceChanged;
+ 
+         // A lock session lasts as long as this window. Decided before any shell content can load.
+         _isAppLocked = AppLockService.IsLocked;
+@@ -129,7 +126,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         _placementKeeper = new WindowPlacementKeeper(this, placementId);
+         ConfigureTitleBar();
+         UpdateShellTitles();
+-        UpdateWinoAccountButtonVisibility();
+         ApplyTitleBarSearchHost();
+         ApplyShellSynchronizationProvider();
+ 
+@@ -138,8 +134,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+ 
+         _ = RefreshDailyBriefingStateAsync();
+         _ = RefreshWhatsNewButtonAsync();
+-        if (!_isAppLocked)
+-            _ = ShowDeviceAiTipIfNeededAsync();
+         AttachRelayFallbackIndicator();
+         _ = EntitlementService.RefreshEntitlementAsync();
+ 
+@@ -362,8 +356,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         if (!ShellInfoBar.IsOpen && _pendingInfoBarMessages.TryDequeue(out var infoBarMessage))
+             ShowInfoBarMessage(infoBarMessage);
+ 
+-        _ = ShowDeviceAiTipIfNeededAsync();
+-
+         if (_isWhatsNewPending)
+         {
+             _isWhatsNewPending = false;
+@@ -548,14 +540,10 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+ 
+     public void Receive(WinoAccountProfileUpdatedMessage message)
+     {
+-        DispatcherQueue.TryEnqueue(() => UpdateWinoAccountState(message.Account));
+-        _ = RefreshDailyBriefingStateAsync();
+     }
+ 
+     public void Receive(WinoAccountProfileDeletedMessage message)
+     {
+-        DispatcherQueue.TryEnqueue(() => UpdateWinoAccountState(null));
+-        _ = RefreshDailyBriefingStateAsync();
+     }
+ 
+     public async void Receive(DailyBriefingStateChanged message) => await RefreshDailyBriefingStateAsync();
+@@ -1095,20 +1083,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         }
+     }
+ 
+-    private void PreferencesServiceChanged(object? sender, string propertyName)
+-    {
+-        if (propertyName != nameof(IPreferencesService.IsWinoAccountButtonHidden))
+-            return;
+-
+-        if (DispatcherQueue.HasThreadAccess)
+-        {
+-            UpdateWinoAccountButtonVisibility();
+-            return;
+-        }
+-
+-        DispatcherQueue.TryEnqueue(UpdateWinoAccountButtonVisibility);
+-    }
+-
+     private void UpdateShellTitles()
+     {
+         // The TitleBar's own Title/Subtitle stay unset. Rendering them ourselves is what
+@@ -1130,11 +1104,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+             : $"{State.AppModeTitle} - {State.CoreWindowTitle}";
+     }
+ 
+-    private void UpdateWinoAccountButtonVisibility()
+-        => WinoAccountButton.Visibility = PreferencesService.IsWinoAccountButtonHidden
+-            ? Visibility.Collapsed
+-            : Visibility.Visible;
+-
+     public void ShowFirstTime() => _placementKeeper.ShowFirstTime();
+ 
+     public void PrepareForClose()
+@@ -1148,7 +1117,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         AppWindow.Closing -= OnAppWindowClosing;
+         AppWindow.Changed -= OnAppWindowChanged;
+         State.PropertyChanged -= ShellWindowStateChanged;
+-        PreferencesService.PreferenceChanged -= PreferencesServiceChanged;
+         AppLockService.StateChanged -= AppLockServiceStateChanged;
+         UnregisterRecipients();
+ 
+@@ -1573,134 +1541,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
+         });
+     }
+ 
+-    private int _accountPresentationVersion;
+-
+-    private void UpdateWinoAccountState(WinoAccount? account)
+-    {
+-        var isSignedIn = account != null;
+-
+-        WinoAccountSignedOutView.Visibility = isSignedIn ? Visibility.Collapsed : Visibility.Visible;
+-        WinoAccountSignedInView.Visibility = isSignedIn ? Visibility.Visible : Visibility.Collapsed;
+-
+-        WinoAccountButtonPicture.Visibility = isSignedIn ? Visibility.Visible : Visibility.Collapsed;
+-        WinoAccountSignedOutIcon.Visibility = isSignedIn ? Visibility.Collapsed : Visibility.Visible;
+-
+-        var displayName = string.IsNullOrWhiteSpace(account?.DisplayName) ? account?.Email : account.DisplayName;
+-        var initials = GetInitials(displayName);
+-
+-        WinoAccountButtonPicture.Initials = initials;
+-        WinoAccountFlyoutPicture.Initials = initials;
+-        WinoAccountButtonPicture.DisplayName = displayName ?? Translator.WinoAccount_Titlebar_SignedOutTitle;
+-        WinoAccountFlyoutPicture.DisplayName = displayName ?? Translator.WinoAccount_Titlebar_SignedOutTitle;
+-
+-        WinoAccountFlyoutNameText.Text = displayName ?? string.Empty;
+-        WinoAccountFlyoutEmailText.Text = account?.Email ?? string.Empty;
+-        WinoAccountButtonPicture.ProfilePicture = null;
+-        WinoAccountFlyoutPicture.ProfilePicture = null;
+-        var version = ++_accountPresentationVersion;
+-        if (account is not null) _ = LoadWinoAccountAvatarAsync(account, version);
+-    }
+-
+-    private async Task LoadWinoAccountAvatarAsync(WinoAccount account, int version)
+-    {
+-        var path = await WinoAccountProfileService.GetAvatarPathAsync(account.Id, account.AvatarRevision);
+-        DispatcherQueue.TryEnqueue(() =>
+-        {
+-            if (version != _accountPresentationVersion) return;
+-            var image = Wino.Mail.WinUI.Helpers.XamlHelpers.AccountAvatarToBitmapImage(path);
+-            WinoAccountButtonPicture.ProfilePicture = image;
+-            WinoAccountFlyoutPicture.ProfilePicture = image;
+-        });
+-    }
+-
+-    private async void WinoAccountFlyoutOpened(object sender, object args)
+-    {
+-        try
+-        {
+-            await WinoAccountProfileService.RefreshProfileAsync();
+-            var account = await WinoAccountProfileService.GetActiveAccountAsync();
+-            UpdateWinoAccountState(account);
+-        }
+-        catch (Exception exception)
+-        {
+-            WinoApplication.Current.Services.GetRequiredService<IWinoLogger>().CaptureException(exception, nameof(WinoAccountFlyoutOpened));
+-        }
+-    }
+-
+-    private static string GetInitials(string? email)
+-    {
+-        if (string.IsNullOrWhiteSpace(email))
+-        {
+-            return "W";
+-        }
+-
+-        var localPart = email.Split('@')[0];
+-        var segments = localPart
+-            .Split(['.', '_', '-', ' '], StringSplitOptions.RemoveEmptyEntries)
+-            .Where(segment => !string.IsNullOrWhiteSpace(segment))
+-            .Take(2)
+-            .ToArray();
+-
+-        if (segments.Length == 0)
+-        {
+-            return email[..1].ToUpperInvariant();
+-        }
+-
+-        return string.Concat(segments.Select(segment => char.ToUpperInvariant(segment[0])));
+-    }
+-
+-    private async void RegisterWinoAccountClicked(object sender, RoutedEventArgs e)
+-    {
+-        WinoAccountFlyout.Hide();
+-        var account = await MailDialogService.ShowWinoAccountRegistrationDialogAsync();
+-        if (account != null)
+-        {
+-            ShowInfoBarMessage(new InfoBarMessageRequested(
+-                InfoBarMessageType.Success,
+-                Translator.GeneralTitle_Info,
+-                string.Format(Translator.WinoAccount_RegisterSuccessMessage, account.Email)));
+-        }
+-    }
+-
+-    private async void LoginWinoAccountClicked(object sender, RoutedEventArgs e)
+-    {
+-        WinoAccountFlyout.Hide();
+-        var account = await MailDialogService.ShowWinoAccountLoginDialogAsync();
+-        if (account != null)
+-        {
+-            ShowInfoBarMessage(new InfoBarMessageRequested(
+-                InfoBarMessageType.Success,
+-                Translator.GeneralTitle_Info,
+-                string.Format(Translator.WinoAccount_LoginSuccessMessage, account.Email)));
+-        }
+-    }
+-
+-    private void ManageWinoAccountClicked(object sender, RoutedEventArgs e)
+-    {
+-        WinoAccountFlyout.Hide();
+-
+-        // Navigate switches the shell into Settings mode when the target is a settings-only page.
+-        NavigationService.Navigate(WinoPage.WinoAccountManagementPage);
+-    }
+-
+-    private async void SignOutWinoAccountClicked(object sender, RoutedEventArgs e)
+-    {
+-        var activeAccount = await WinoAccountProfileService.GetActiveAccountAsync();
+-        if (activeAccount == null)
+-        {
+-            ShowInfoBarMessage(new InfoBarMessageRequested(
+-                InfoBarMessageType.Warning,
+-                Translator.GeneralTitle_Info,
+-                Translator.WinoAccount_SignOut_NoAccountMessage));
+-            return;
+-        }
+-
+-        await WinoAccountProfileService.SignOutAsync();
+-
+-        ShowInfoBarMessage(new InfoBarMessageRequested(
+-            InfoBarMessageType.Success,
+-            Translator.GeneralTitle_Info,
+-            string.Format(Translator.WinoAccount_SignOut_SuccessMessage, activeAccount.Email)));
+-    }
+-
++    private void OpenBackupRestoreClicked(object sender, RoutedEventArgs e)
++        => NavigationService.Navigate(WinoPage.SettingsPage, WinoPage.BackupRestorePage);
+ }
+diff --git a/src/Wino.Mail.WinUI/Views/Settings/BackupRestorePage.xaml b/src/Wino.Mail.WinUI/Views/Settings/BackupRestorePage.xaml
+index fc6efe0d6..6edeb555c 100644
+--- a/src/Wino.Mail.WinUI/Views/Settings/BackupRestorePage.xaml
++++ b/src/Wino.Mail.WinUI/Views/Settings/BackupRestorePage.xaml
+@@ -32,17 +32,6 @@
+                         Command="{x:Bind ViewModel.ExportLocalDataCommand}"
+                         Content="{x:Bind domain:Translator.WinoAccount_Management_LocalDataExportAction, Mode=OneTime}" />
+                 </controls:SettingsCard>
+-
+-                <controls:SettingsCard
+-                    AutomationProperties.AutomationId="BackupRestoreBackupWinoAccountCard"
+-                    Description="{x:Bind domain:Translator.SettingsBackupRestore_BackupWinoAccountDescription, Mode=OneTime}"
+-                    Header="{x:Bind domain:Translator.SettingsBackupRestore_WinoAccountTarget, Mode=OneTime}"
+-                    IsEnabled="{x:Bind ViewModel.IsWinoAccountSignedIn, Mode=OneWay}">
+-                    <Button
+-                        AutomationProperties.AutomationId="BackupRestoreWinoAccountExportButton"
+-                        Command="{x:Bind ViewModel.ExportToWinoAccountCommand}"
+-                        Content="{x:Bind domain:Translator.WinoAccount_Management_LocalDataExportAction, Mode=OneTime}" />
+-                </controls:SettingsCard>
+             </controls:SettingsExpander.Items>
+         </controls:SettingsExpander>
+ 
+@@ -66,17 +55,6 @@
+                         Command="{x:Bind ViewModel.ImportLocalDataCommand}"
+                         Content="{x:Bind domain:Translator.WinoAccount_Management_LocalDataImportAction, Mode=OneTime}" />
+                 </controls:SettingsCard>
+-
+-                <controls:SettingsCard
+-                    AutomationProperties.AutomationId="BackupRestoreRestoreWinoAccountCard"
+-                    Description="{x:Bind domain:Translator.SettingsBackupRestore_RestoreWinoAccountDescription, Mode=OneTime}"
+-                    Header="{x:Bind domain:Translator.SettingsBackupRestore_WinoAccountTarget, Mode=OneTime}"
+-                    IsEnabled="{x:Bind ViewModel.IsWinoAccountSignedIn, Mode=OneWay}">
+-                    <Button
+-                        AutomationProperties.AutomationId="BackupRestoreWinoAccountImportButton"
+-                        Command="{x:Bind ViewModel.ImportFromWinoAccountCommand}"
+-                        Content="{x:Bind domain:Translator.WinoAccount_Management_LocalDataImportAction, Mode=OneTime}" />
+-                </controls:SettingsCard>
+             </controls:SettingsExpander.Items>
+         </controls:SettingsExpander>
+ 
+diff --git a/src/Wino.Mail.WinUI/Views/SettingsPage.xaml.cs b/src/Wino.Mail.WinUI/Views/SettingsPage.xaml.cs
+index 441f7c282..e8f9839c3 100644
+--- a/src/Wino.Mail.WinUI/Views/SettingsPage.xaml.cs
++++ b/src/Wino.Mail.WinUI/Views/SettingsPage.xaml.cs
+@@ -62,6 +62,7 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+                           ?? e.Parameter as WinoPage?
+                           ?? WinoPage.SettingOptionsPage;
+         await EntitlementService.GetEntitlementAsync();
++        initialPage = RedirectRemovedPage(initialPage);
+         if (IsIntelligenceSubPage(initialPage) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
+             initialPage = WinoPage.WinoIntelligencePage;
+         NavigateToRootPage(initialPage, activationContext?.PageParameter);
+@@ -214,6 +215,13 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+ 
+     public void Receive(SettingsRootNavigationRequested message)
+     {
++        var redirected = RedirectRemovedPage(message.PageType);
++        if (redirected != message.PageType)
++        {
++            NavigateDirectlyToRootPage(redirected);
++            return;
++        }
++
+         if (IsIntelligenceSubPage(message.PageType) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
+         {
+             NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
+@@ -308,6 +316,13 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+ 
+     private void NavigateBreadcrumb(BreadcrumbNavigationRequested message)
+     {
++        var redirected = RedirectRemovedPage(message.PageType);
++        if (redirected != message.PageType)
++        {
++            NavigateDirectlyToRootPage(redirected);
++            return;
++        }
++
+         if (IsIntelligenceSubPage(message.PageType) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
+         {
+             NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
+@@ -324,6 +339,7 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+ 
+     private void NavigateToRootPage(WinoPage targetPage, object? pageParameter = null)
+     {
++        targetPage = RedirectRemovedPage(targetPage);
+         if (IsIntelligenceSubPage(targetPage) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
+         {
+             NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
+@@ -367,6 +383,19 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+         NavigateToRoute(new SettingsNavigationRoute(steps));
+     }
+ 
++    private static WinoPage RedirectRemovedPage(WinoPage page) => page switch
++    {
++        WinoPage.WinoAccountManagementPage => WinoPage.BackupRestorePage,
++        WinoPage.WinoIntelligencePage
++            or WinoPage.WinoIntelligenceManagementPage
++            or WinoPage.IntelligenceCoveragePage
++            or WinoPage.AiFeaturesPage
++            or WinoPage.VoiceControlSettingsPage
++            or WinoPage.VoiceBrainPage
++            or WinoPage.MailClassificationPage => WinoPage.AppPreferencesPage,
++        _ => page
++    };
++
+     private static bool IsIntelligenceSubPage(WinoPage page)
+         => page is WinoPage.WinoIntelligenceManagementPage
+             or WinoPage.IntelligenceCoveragePage
+@@ -378,6 +407,13 @@ public sealed partial class SettingsPage : SettingsPageAbstract,
+             return;
+ 
+         var destination = route.Destination;
++        var redirected = RedirectRemovedPage(destination.PageType);
++        if (redirected != destination.PageType)
++        {
++            NavigateDirectlyToRootPage(redirected);
++            return;
++        }
++
+         if (IsIntelligenceSubPage(destination.PageType) && !EntitlementService.CurrentEntitlement.CanAccessSurfaces)
+         {
+             NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
+diff --git a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs b/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
+index faa0bab0e..da7a2c5c9 100644
+--- a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
++++ b/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
+@@ -45,7 +45,6 @@ public static class WindowsPlatformRegistration
+         services.AddSingleton<IInstalledBrowserService, WindowsInstalledBrowserService>();
+         services.AddSingleton<IMicrophoneService, WindowsMicrophoneService>();
+         services.AddSingleton<IReadAloudService, WindowsReadAloudService>();
+-        services.AddSingleton<IDeviceTextModel, WindowsDeviceTextModel>();
+         services.AddSingleton<IPushRelayDeviceIdentityStore, WindowsPushRelayDeviceIdentityStore>();
+         services.AddSingleton<IPushRelayDeviceInfo, WindowsPushRelayDeviceInfo>();
+         services.AddSingleton<IPushTokenProvider, NullPushTokenProvider>();
+diff --git a/src/Wino.Services/ServicesContainerSetup.cs b/src/Wino.Services/ServicesContainerSetup.cs
+index fa8109054..60c6f8b2d 100644
+--- a/src/Wino.Services/ServicesContainerSetup.cs
++++ b/src/Wino.Services/ServicesContainerSetup.cs
+@@ -1,8 +1,14 @@
+ using System;
++using System.Collections.Generic;
++using System.IO;
+ using System.Text;
++using System.Threading;
++using System.Threading.Tasks;
+ using Microsoft.Extensions.DependencyInjection;
+ using Microsoft.Extensions.DependencyInjection.Extensions;
++using Wino.Core.Domain.Enums;
+ using Wino.Core.Domain.Interfaces;
++using Wino.Core.Domain.Models.Attachments;
+ using Wino.Services.PushRelay;
+ using Wino.Core.Domain.Intelligence.Keys;
+ using CommunityToolkit.Mvvm.Messaging;
+@@ -13,7 +19,6 @@ using Wino.Services.Exchange;
+ using Wino.Services.Security;
+ using Wino.AI;
+ using Wino.Services.DeviceAi;
+-using Wino.Services.LocalAi;
+ using Wino.Services.Activation;
+ using Wino.Services.Interfaces;
+ using Wino.Mail.Contracts.Envelope;
+@@ -52,23 +57,15 @@ public static class ServicesContainerSetup
+         services.AddTransient<IPersonHubStore, PersonHubStore>();
+         services.AddTransient<IMimeBackfillStore, MimeBackfillStore>();
+         services.AddSingleton<MimeBackfillStateStore>();
+-        services.AddSingleton<WinoAiServices>();
+-        services.AddSingleton(provider => provider.GetRequiredService<WinoAiServices>().Get<IAiRuntime>());
+-        services.AddSingleton(provider => provider.GetRequiredService<WinoAiServices>().Get<ITextAnalyzer>());
+-        services.AddSingleton(provider => provider.GetRequiredService<WinoAiServices>().Get<IMailAnalyzer>());
+-        services.AddSingleton(provider => provider.GetRequiredService<WinoAiServices>().Get<IContentTypeClassifier>());
+-        services.AddSingleton<ILocalAiRuntimeState, WinoAiRuntimeState>();
+-        services.AddSingleton<ILocalAiEntitlement, ProLocalAiEntitlement>();
+-        services.AddSingleton<ILocalAiAvailability, LocalAiAvailability>();
+-        services.AddSingleton<ILocalAiService, LocalAiService>();
++        services.AddSingleton<ILocalAiRuntimeState, DisabledLocalAiRuntimeState>();
++        services.AddSingleton<ILocalAiAvailability, DisabledLocalAiAvailability>();
++        services.AddSingleton<ILocalAiService, DisabledLocalAiService>();
++        services.AddSingleton<ITextAnalyzer>(provider => provider.GetRequiredService<ILocalAiService>());
+         // Heads with an operating system text model register an IDeviceTextModel; without one the state is Unsupported.
+         services.AddSingleton<IDeviceAiService, DeviceAiService>();
+-        services.AddSingleton<LocalMailAnalysisService>();
+-        services.AddSingleton<ILocalMailAnalysisService>(provider => provider.GetRequiredService<LocalMailAnalysisService>());
+-        services.AddSingleton<IStartupInitializer>(provider => provider.GetRequiredService<LocalMailAnalysisService>());
+-        // Lazy: the MIME store tells the analysis about saved mail, and the analysis reads the MIME store.
++        services.AddSingleton<ILocalMailAnalysisService, DisabledLocalMailAnalysisService>();
+         services.AddSingleton<Func<ILocalMailAnalysisService>>(provider => () => provider.GetService<ILocalMailAnalysisService>());
+-        services.AddSingleton<IContentTypeDetectionService, ContentTypeDetectionService>();
++        services.AddSingleton<IContentTypeDetectionService, DisabledContentTypeDetectionService>();
+         services.AddSingleton<IAttachmentFileService, AttachmentFileService>();
+         services.AddSingleton<ICalendarIcsFileService, CalendarIcsFileService>();
+         services.AddSingleton<IActivationFileImportService, ActivationFileImportService>();
+@@ -291,4 +288,49 @@ public static class ServicesContainerSetup
+             provider.GetService<IPushRelayDeviceInfo>(),
+             provider.GetService<IPushRelayClient>()));
+     }
++
++    private sealed class DisabledLocalAiRuntimeState : ILocalAiRuntimeState
++    {
++        public LocalAiRuntimeStatus Status => LocalAiRuntimeStatus.Unsupported;
++        public event EventHandler? StatusChanged { add { } remove { } }
++        public ValueTask ProbeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
++        public ValueTask TrimAsync() => ValueTask.CompletedTask;
++    }
++
++    private sealed class DisabledLocalAiAvailability : ILocalAiAvailability
++    {
++        public LocalAiState State => LocalAiState.Unsupported;
++        public bool IsAvailable => false;
++        public bool IsEntitled => false;
++        public event EventHandler? StateChanged { add { } remove { } }
++        public ValueTask<LocalAiState> GetStateAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(LocalAiState.Unsupported);
++        public ValueTask<LocalAiState> ProbeAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(LocalAiState.Unsupported);
++        public ValueTask<LocalAiState> RefreshAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(LocalAiState.Unsupported);
++    }
++
++    private sealed class DisabledLocalAiService : ILocalAiService
++    {
++        public bool IsAvailable => false;
++        public AnalysisContext CreateContext(DateTime? referenceLocal = null)
++            => new(referenceLocal ?? DateTime.Now, TimeZoneInfo.Local.Id, true, DayOfWeek.Monday, new List<string>());
++        public ValueTask<TextAnalysis> AnalyzeAsync(string text, AnalyzerProfile profile, CancellationToken cancellationToken = default)
++            => ValueTask.FromResult(TextAnalysis.Empty);
++        public ValueTask<TextAnalysis> AnalyzeAsync(TextAnalysisRequest request, CancellationToken cancellationToken = default)
++            => ValueTask.FromResult(TextAnalysis.Empty);
++        public ValueTask<IReadOnlyList<MailAnalysis>> AnalyzeMailAsync(IReadOnlyList<MailAnalysisInput> messages, bool unloadWhenDone, CancellationToken cancellationToken = default)
++            => ValueTask.FromResult<IReadOnlyList<MailAnalysis>>(Array.Empty<MailAnalysis>());
++    }
++
++    private sealed class DisabledLocalMailAnalysisService : ILocalMailAnalysisService
++    {
++        public void MimeStored(Guid accountId, Guid fileId) { }
++        public ValueTask<TextAnalysis?> GetInsightsAsync(Guid accountId, Guid fileId, CancellationToken cancellationToken = default)
++            => ValueTask.FromResult<TextAnalysis?>(null);
++    }
++
++    private sealed class DisabledContentTypeDetectionService : IContentTypeDetectionService
++    {
++        public ValueTask<ContentTypeDetectionResult> DetectAsync(Stream content, string fileName, string? declaredMimeType, CancellationToken cancellationToken = default)
++            => ValueTask.FromResult(ContentTypeDetectionResult.Unavailable);
++    }
+ }
+diff --git a/src/Wino.Services/SettingsCatalogService.cs b/src/Wino.Services/SettingsCatalogService.cs
+index 09480537e..fa819bb48 100644
+--- a/src/Wino.Services/SettingsCatalogService.cs
++++ b/src/Wino.Services/SettingsCatalogService.cs
+@@ -13,10 +13,19 @@ public sealed class SettingsCatalogService(IPlatformCapabilities capabilities, I
+ {
+     public IPlatformCapabilities Capabilities { get; } = capabilities;
+ 
+-    public bool CanAccessIntelligence => entitlement.CurrentEntitlement.CanAccessSurfaces;
++    public bool CanAccessIntelligence => false;
+ 
+     public bool IsVisible(WinoPage page)
+-        => page is not (WinoPage.SettingOptionsPage or WinoPage.SettingsPage)
++        => page is not (WinoPage.SettingOptionsPage
++                or WinoPage.SettingsPage
++                or WinoPage.WinoAccountManagementPage
++                or WinoPage.WinoIntelligencePage
++                or WinoPage.WinoIntelligenceManagementPage
++                or WinoPage.IntelligenceCoveragePage
++                or WinoPage.AiFeaturesPage
++                or WinoPage.VoiceControlSettingsPage
++                or WinoPage.VoiceBrainPage
++                or WinoPage.MailClassificationPage)
+             && SettingsPageAvailability.IsAvailable(page, Capabilities);
+ 
+     public List<SettingsCatalogEntry> GetEntries()
+diff --git a/src/Wino.Services/Wino.Services.csproj b/src/Wino.Services/Wino.Services.csproj
+index eb0c5c9e5..5fd854261 100644
+--- a/src/Wino.Services/Wino.Services.csproj
++++ b/src/Wino.Services/Wino.Services.csproj
+@@ -12,6 +12,8 @@
+ 	  <Compile Remove="Misc\**" />
+ 	  <EmbeddedResource Remove="Misc\**" />
+ 	  <None Remove="Misc\**" />
++	  <Compile Remove="LocalAi\**" />
++	  <Compile Remove="ContentTypeDetectionService.cs" />
+ 	</ItemGroup>
+ 	<ItemGroup>
+ 		<PackageReference Include="CommunityToolkit.Diagnostics" />
+diff --git a/src/Wino.Services/WinoAccountIntelligenceSnapshotService.cs b/src/Wino.Services/WinoAccountIntelligenceSnapshotService.cs
+index 19236e0ed..e85fcd021 100644
+--- a/src/Wino.Services/WinoAccountIntelligenceSnapshotService.cs
++++ b/src/Wino.Services/WinoAccountIntelligenceSnapshotService.cs
+@@ -57,45 +57,11 @@ public sealed class WinoAccountIntelligenceSnapshotService :
+ 
+     public WinoIntelligenceEntitlementSnapshot CurrentEntitlement => Volatile.Read(ref _currentEntitlement);
+ 
+-    public async Task<WinoIntelligenceEntitlementSnapshot> GetEntitlementAsync(CancellationToken cancellationToken = default)
+-    {
+-        var session = await sessions.CaptureAsync(cancellationToken).ConfigureAwait(false);
+-        if (session is null)
+-            return SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
+-
+-        var cached = await GetCachedAsync(session.AccountId, cancellationToken).ConfigureAwait(false);
+-        var evaluated = WinoIntelligenceEntitlementSnapshot.Evaluate(
+-            session.AccountId, cached?.Billing, cached?.Usage, DateTimeOffset.UtcNow, isFreshBilling: false);
+-        if (!await sessions.IsCurrentAsync(session, cancellationToken).ConfigureAwait(false))
+-            return CurrentEntitlement;
++    public Task<WinoIntelligenceEntitlementSnapshot> GetEntitlementAsync(CancellationToken cancellationToken = default)
++        => Task.FromResult(SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow)));
+ 
+-        return SetCurrentEntitlement(evaluated);
+-    }
+-
+-    public async Task<WinoIntelligenceEntitlementSnapshot> RefreshEntitlementAsync(CancellationToken cancellationToken = default)
+-    {
+-        await _entitlementRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+-        try
+-        {
+-            var session = await sessions.CaptureAsync(cancellationToken).ConfigureAwait(false);
+-            if (session is null)
+-                return SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
+-
+-            var result = await RefreshAsync(cancellationToken).ConfigureAwait(false);
+-            if (!await sessions.IsCurrentAsync(session, cancellationToken).ConfigureAwait(false))
+-                return CurrentEntitlement;
+-
+-            var billingIsFresh = result?.BillingRefreshed == true;
+-            var evaluated = WinoIntelligenceEntitlementSnapshot.Evaluate(
+-                session.AccountId, result?.Snapshot.Billing, result?.Snapshot.Usage,
+-                DateTimeOffset.UtcNow, billingIsFresh);
+-            return SetCurrentEntitlement(evaluated);
+-        }
+-        finally
+-        {
+-            _entitlementRefreshLock.Release();
+-        }
+-    }
++    public Task<WinoIntelligenceEntitlementSnapshot> RefreshEntitlementAsync(CancellationToken cancellationToken = default)
++        => Task.FromResult(SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow)));
+ 
+     public void SetSignedOut()
+         => SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));

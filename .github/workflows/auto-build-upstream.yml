@@ -128,18 +128,25 @@ jobs:
         with:
           global-json-file: upstream/global.json
 
-      - name: Apply account limit patch
+      - name: Apply patches
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $patch = Join-Path $env:GITHUB_WORKSPACE 'self/patches/remove-account-limit.patch'
-          git -C upstream apply --check --ignore-whitespace $patch
-          if ($LASTEXITCODE -ne 0) {
-            throw "Patch failed to apply cleanly to upstream tag $env:UPSTREAM_TAG. Update patches/remove-account-limit.patch."
-          }
-          git -C upstream apply --ignore-whitespace $patch
-          if ($LASTEXITCODE -ne 0) {
-            throw "git apply failed with exit code $LASTEXITCODE."
+          $patches = @(
+            'self/patches/remove-account-limit.patch',
+            'self/patches/remove-ai-and-replace-account.patch'
+          )
+          foreach ($relative in $patches) {
+            $patch = Join-Path $env:GITHUB_WORKSPACE $relative
+            git -C upstream apply --check --ignore-whitespace $patch
+            if ($LASTEXITCODE -ne 0) {
+              throw "Patch $relative failed to apply cleanly to upstream tag $env:UPSTREAM_TAG. Update $relative."
+            }
+            git -C upstream apply --ignore-whitespace $patch
+            if ($LASTEXITCODE -ne 0) {
+              throw "git apply failed for $relative with exit code $LASTEXITCODE."
+            }
+            Write-Host "Applied $relative"
           }
 
       - name: Apply Sideload identity and modified display names
@@ -217,6 +224,8 @@ jobs:
             -p:Platform=x64 `
             -p:RuntimeIdentifier=win-x64 `
             -p:RuntimeIdentifiers=win-x64 `
+            -p:WinoAiBundleModels=false `
+            -p:WinoAiBundleMagika=false `
             "-p:RestoreConfigFile=$nugetConfig"
           if ($LASTEXITCODE -ne 0) {
             throw "Restore failed with exit code $LASTEXITCODE."
@@ -234,6 +243,8 @@ jobs:
             -p:Platform=x64 `
             -p:RuntimeIdentifier=win-x64 `
             -p:RuntimeIdentifiers=win-x64 `
+            -p:WinoAiBundleModels=false `
+            -p:WinoAiBundleMagika=false `
             -p:GenerateAppxPackageOnBuild=true `
             -p:AppxBundle=Never `
             -p:UapAppxPackageBuildMode=SideloadOnly `
@@ -246,6 +257,50 @@ jobs:
             -p:GenerateTestArtifacts=false
           if ($LASTEXITCODE -ne 0) {
             throw "Build failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Verify no AI binaries, models, or capabilities shipped in MSIX
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $appxDir = Join-Path $env:GITHUB_WORKSPACE 'output/msix'
+          $msixFiles = @(Get-ChildItem -LiteralPath $appxDir -Filter '*.msix' -File -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/]Dependencies[\\/]' })
+
+          if ($msixFiles.Count -ne 1) {
+            $found = ($msixFiles | ForEach-Object { $_.FullName }) -join ', '
+            throw "Expected exactly 1 built .msix file, found $($msixFiles.Count): $found"
+          }
+
+          $archive = [IO.Compression.ZipFile]::OpenRead($msixFiles[0].FullName)
+          try {
+            $forbidden = @($archive.Entries | Where-Object {
+              $_.FullName -match '(?i)(^|[\\/])(onnxruntime[^\\/]*|Microsoft\.ML\.OnnxRuntime[^\\/]*|Wino\.AI\.dll)$' -or
+              $_.FullName -match '(?i)(^|[\\/])Models[\\/](Nlu|Magika)([\\/]|$)'
+            } | ForEach-Object { $_.FullName })
+
+            if ($forbidden.Count -gt 0) {
+              throw "Forbidden AI assets found in MSIX: $($forbidden -join ', ')"
+            }
+
+            $manifestEntry = $archive.GetEntry('AppxManifest.xml')
+            if ($null -eq $manifestEntry) {
+              throw 'AppxManifest.xml missing from built MSIX.'
+            }
+            $reader = [IO.StreamReader]::new($manifestEntry.Open())
+            try { $manifestText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            if ($manifestText -match 'systemAIModels') {
+              throw 'Forbidden systemAIModels capability found in MSIX AppxManifest.xml.'
+            }
+
+            $vcEntries = @($archive.Entries | Where-Object {
+              $_.FullName -match '(?i)(^|[\\/])(msvcp140|vcruntime140)[^\\/]*\.dll$'
+            } | ForEach-Object { $_.FullName })
+            Write-Host "MSIX AI audit passed. Package size: $([math]::Round($msixFiles[0].Length / 1MB, 1)) MB. VC++ DLLs present: $($vcEntries.Count)"
+          }
+          finally {
+            $archive.Dispose()
           }
 
       - name: Generate ephemeral self-signed certificate and sign MSIX
@@ -317,17 +372,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $buildDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
           $patchUrl = "https://github.com/$env:REPO/blob/$env:REF_NAME/patches/remove-account-limit.patch"
+          $aiPatchUrl = "https://github.com/$env:REPO/blob/$env:REF_NAME/patches/remove-ai-and-replace-account.patch"
           $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
 
           $notesTemplate = @'
           > **Unofficial modified build (GPLv3)** — built automatically on __BUILD_DATE__ from upstream [Wino Mail __UPSTREAM_TAG__](__UPSTREAM_URL__).
 
           ### Changes from upstream
-          - Removed the 3-account creation limit (`IsFreeAccountLimitEnforced = false`).
-          - Hid the free-tier usage meter and warning state on the Manage Accounts page.
+          - Removed the 3-account creation limit (`IsFreeAccountLimitEnforced = false`) and hid the free-tier usage meter and warning state on Manage Accounts.
+          - Removed AI features at build and runtime: stripped `Wino.AI` (including NLU and Magika models), `Microsoft.ML.OnnxRuntime`, and the `systemAIModels` capability; disabled Wino Intelligence, Smart Search, Daily Briefing, Voice Assistant, On-Device AI, local AI analysis, and MCP Server; hid their Settings pages and redirected deep links.
+          - Replaced the titlebar Wino Account button/flyout with a **Backup and restore** shortcut, hid the **Wino Account** Settings page (redirecting to Backup & Restore), hid the cloud Wino Account backup/restore cards inside Backup & Restore (keeping local file Export/Import and `.pst`/`.ost` mail import), and disabled the Upgrade/Purchase panel (`Purchases: false`).
           - Changed package identity to `WinoMail.Sideload` with display name **Wino Mail (Unlimited)** and publisher `__PUBLISHER_SUBJECT__` so it does not collide with the Microsoft Store package.
-          - Left billing, Wino Account, Plus, and Pro entitlement checks unchanged.
-          - Full diff: [patches/remove-account-limit.patch](__PATCH_URL__)
+          - Patches: [patches/remove-account-limit.patch](__PATCH_URL__) · [patches/remove-ai-and-replace-account.patch](__AI_PATCH_URL__)
 
           ### Installing
           This release is signed with a fresh ephemeral self-signed certificate generated during this workflow run (thumbprint `__CERT_THUMBPRINT__`).
@@ -349,6 +405,7 @@ jobs:
             Replace('__UPSTREAM_URL__', $env:UPSTREAM_URL).
             Replace('__PUBLISHER_SUBJECT__', $env:PUBLISHER_SUBJECT).
             Replace('__PATCH_URL__', $patchUrl).
+            Replace('__AI_PATCH_URL__', $aiPatchUrl).
             Replace('__CERT_THUMBPRINT__', $env:CERT_THUMBPRINT).
             Replace('__MSIX_NAME__', (Split-Path -Leaf $env:MSIX_PATH)).
             Replace('__MSIX_SHA256__', $env:MSIX_SHA256).
