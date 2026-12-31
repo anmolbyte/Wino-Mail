@@ -785,8 +785,7 @@ index 09480537e..fa819bb48 100644
  {
      public IPlatformCapabilities Capabilities { get; } = capabilities;
  
--    public bool CanAccessIntelligence => entitlement.CurrentEntitlement.CanAccessSurfaces;
-+    public bool CanAccessIntelligence => false;
+     public bool CanAccessIntelligence => entitlement.CurrentEntitlement.CanAccessSurfaces;
  
      public bool IsVisible(WinoPage page)
 -        => page is not (WinoPage.SettingOptionsPage or WinoPage.SettingsPage)
