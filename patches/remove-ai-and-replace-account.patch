@@ -80,19 +80,10 @@ index 8b6e17f4a..c1dfae230 100644
 +  </Target>
  </Project>
 diff --git a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
-index 3df85773f..9e53fef86 100644
+index 3df85773f..a74ccbcb5 100644
 --- a/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
 +++ b/src/Wino.Mail.WinUI/CoreUWPContainerSetup.cs
-@@ -11,8 +11,6 @@ using Wino.Mail.WinUI.Services.WidgetsAndTiles;
- using Wino.Services;
- using Wino.Services.Security;
- using Wino.Platform.Windows;
--using Wino.PushRelay.Socket;
--using Wino.PushRelay.Socket.KeyStores;
- using Wino.Authentication;
- using Wino.Authentication.OAuth;
- using Wino.Core.Domain.Models.Platform;
-@@ -52,18 +50,14 @@ public static class CoreUWPContainerSetup
+@@ -52,14 +52,14 @@ public static class CoreUWPContainerSetup
              Printing: Windows.Graphics.Printing.PrintManager.IsSupported(), PdfExport: true,
              Smime: true, AdditionalWindows: true, Notifications: true, NotificationActions: true,
              StartupIntegration: true, Tray: true, GlobalHotkeys: true, GeneralActivation: true,
@@ -106,16 +97,12 @@ index 3df85773f..9e53fef86 100644
 -            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: true, LocalAiMailInsights: true, CommandPalette: true,
 -            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: true,
 -            MailingLists: true, McpServer: true, DeviceTextModel: true));
--        // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
--        // starts the socket after the relay registration in background startup.
--        services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();
--        services.AddWinoRelaySocketClient();
 +            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, LocalAi: false, LocalAiMailInsights: false, CommandPalette: true,
 +            SingleLineMailList: true, AccessibilityMode: true, IntelligenceAccountSetup: false,
 +            MailingLists: true, McpServer: false, DeviceTextModel: false));
-         services.AddSingleton(provider => new WindowsMigratingGoogleTokenStore(
-             provider.GetRequiredService<ISecureItemStore>(),
-             provider.GetRequiredService<ProtectedFileSecureItemStore>().ItemPath,
+         // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
+         // starts the socket after the relay registration in background startup.
+         services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();
 diff --git a/src/Wino.Mail.WinUI/Package.appxmanifest b/src/Wino.Mail.WinUI/Package.appxmanifest
 index 1f30c6688..e58483686 100644
 --- a/src/Wino.Mail.WinUI/Package.appxmanifest
@@ -700,7 +687,7 @@ index 441f7c282..e8f9839c3 100644
          {
              NavigateDirectlyToRootPage(WinoPage.WinoIntelligencePage);
 diff --git a/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj b/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
-index 47e501fc4..1b9373d51 100644
+index 47e501fc4..dd297d2e3 100644
 --- a/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
 +++ b/src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
 @@ -213,10 +213,8 @@
@@ -716,14 +703,6 @@ index 47e501fc4..1b9373d51 100644
      <Content Include="Assets\AppEntries\Mail.svg" />
      <Content Include="Assets\AppEntries\ToDo.svg" />
      <Content Include="Assets\AppEntries\Calendar.svg" />
-@@ -324,7 +322,6 @@
- 	<ProjectReference Include="..\..\controls\Wino.Mail.Controls.Core\Wino.Mail.Controls.Core.csproj" />
- 	<ProjectReference Include="..\Wino.Services\Wino.Services.csproj" />
- 	<ProjectReference Include="..\Wino.Mail.Search\Wino.Mail.Search.csproj" />
--	<ProjectReference Include="..\Wino.PushRelay.Socket\Wino.PushRelay.Socket.csproj" />
-   </ItemGroup>
-   <ItemGroup>
-     <!-- Build the notification and widget hosts before the app's packaging target publishes them. -->
 diff --git a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs b/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
 index faa0bab0e..da7a2c5c9 100644
 --- a/src/Wino.Platform.Windows/WindowsPlatformRegistration.cs
